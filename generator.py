@@ -24,7 +24,7 @@ Protocol (verified against all captured codes):
 """
 
 import base64
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 # --- Protocol field tables -------------------------------------------------
 
@@ -43,7 +43,8 @@ BIT_MARK = 12
 ZERO_SPACE = 15
 ONE_SPACE = 44
 GAP_SPACE = 350     # gap between frames
-END_SPACE = 3333    # gap after final frame
+END_SPACE = 3333    # gap after final frame (~109ms)
+INTER_COMMAND_SPACE = 9100  # idle between bundled off+on commands (~300ms); tune on hardware
 
 FIXED_FRAME_2 = [0x28, 0x61, 0x6d, 0xff, 0x00, 0xff, 0x00]
 FIXED_FRAME_3 = [0x28, 0x61, 0xcd, 0xff, 0x00, 0xff, 0x00]
@@ -124,10 +125,10 @@ class ACIRGenerator:
             pulses += [BIT_MARK, END_SPACE if last else GAP_SPACE]
         return pulses
 
-    def generate_base64(self, s: ACState) -> str:
-        """Return the full IR command as a Broadlink base64 string."""
+    def _encode_packet(self, pulses) -> str:
+        """Encode a pulse-duration list into a Broadlink base64 string."""
         payload = []
-        for v in self._pulses(s):
+        for v in pulses:
             if v < 256:
                 payload.append(v)
             else:
@@ -135,6 +136,26 @@ class ACIRGenerator:
         n = len(payload)
         packet = [0x26, 0x00, n & 0xFF, (n >> 8) & 0xFF] + payload
         return base64.b64encode(bytes(packet)).decode("ascii")
+
+    def generate_base64(self, s: ACState) -> str:
+        """Return a single IR command as a Broadlink base64 string."""
+        return self._encode_packet(self._pulses(s))
+
+    def generate_resync_base64(self, s: ACState) -> str:
+        """
+        Return one packet that sends the ON then the STATE-CHANGE code for `s`.
+
+        This is stateless and does not power-cycle: if the AC is off, the "on"
+        code powers it to the target and the state-change is a no-op; if the AC
+        is on, the "on" code is ignored and the state-change applies the target.
+        Both halves carry the same mode/fan/temp. Use this for climate/SmartIR
+        cells, since neither code alone works from both power states.
+        """
+        on_pulses = self._pulses(replace(s, transition="on", swing=False))
+        state_pulses = self._pulses(replace(s, transition="state", swing=False))
+        # replace ON's trailing end-gap with a longer inter-command idle
+        pulses = on_pulses[:-1] + [INTER_COMMAND_SPACE] + state_pulses
+        return self._encode_packet(pulses)
 
 
 # Convenience constructors -------------------------------------------------
