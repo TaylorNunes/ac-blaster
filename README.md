@@ -109,9 +109,18 @@ cycling.
 
 ### Swing
 
-Swing is byte 3 bit 6 (`0x40`) layered onto the current state command. (Whether
-it is a momentary toggle or a persistent on/off state was still being confirmed —
-see the open question below.)
+Swing is a **standalone toggle**, confirmed by testing: it is byte 3 bit 6
+(`0x40`) layered onto the *current* state-change command (transition `01`). It is
+**independent** of the main state — normal commands (bit 6 clear) do not affect
+it, so changing temperature while swinging leaves the swing running. Each swing
+press sends "current mode/fan/temp + bit 6," and the AC flips its own swing state;
+there is no separate on/off code (verified: `swing_to_no_swing_0` decodes to the
+same form as the start-swing captures, just for whatever state the unit was in).
+
+Because a swing command re-asserts the current mode/fan/temp, a swing toggle must
+be built from the AC's *current* state — otherwise it would also change the
+unit's settings. The generator reproduces it exactly with
+`transition="state", swing=True`.
 
 ## 4. The generator
 
@@ -213,16 +222,43 @@ replace the Jinja automation; for a single cohesive *device* you'd write a custo
 `custom_components/` integration that owns the sensors and drives the IR directly
 via `generator.py`.
 
-## 7. Open question
+## 7. Swing toggle in Home Assistant
 
-Whether **swing** is a momentary toggle or a persistent on/off state was still
-being confirmed at last edit. The decisive test: while the AC is swinging, change
-the temperature normally and observe whether swing stops.
+Swing is a toggle that re-asserts the current state, so it can't be a SmartIR
+swing-mode on the climate entity. Instead it's a separate **button** that sends
+the swing code matching the AC's *current* mode/fan/temp.
 
-- If swing **stops** → it's a persistent bit (byte 3 bit 6) carried by every
-  command; expose it as a SmartIR swing mode (on/off).
-- If swing **continues** → it's independent; capture a swing press *while already
-  swinging* to obtain the "off" code.
+`swing_export.py` generates:
+
+- `swing_codes.json` — a lookup of swing-toggle codes keyed by
+  `"<hvac_mode>_<fan_mode>_<temp>"` (matching the `climate` entity's attributes).
+- `swing_script.yaml` — a ready-to-include Home Assistant script (codes embedded,
+  no extra integrations needed) that reads `climate.kitchen_ac`, builds the key,
+  and sends the matching code via `remote.send_command`.
+
+```bash
+python swing_export.py
+```
+
+Include the script and add a dashboard button:
+
+```yaml
+# configuration.yaml  (merge with your existing scripts)
+script: !include swing_script.yaml
+```
+
+```yaml
+# dashboard
+type: button
+name: Swing
+icon: mdi:weather-windy
+tap_action:
+  action: perform-action
+  perform_action: script.ac_swing_toggle
+```
+
+Edit the `climate` / `remote` entity IDs at the top of `swing_export.py` before
+generating if yours differ from `climate.kitchen_ac` / `remote.kitchen_blaster`.
 
 ---
 
@@ -237,5 +273,8 @@ the temperature normally and observe whether swing stops.
 | `main.py` | Generator demo |
 | `smartir_export.py` | Generate the SmartIR device file |
 | `9999.json` | Generated SmartIR climate device file |
+| `swing_export.py` | Generate swing-toggle codes + HA swing script |
+| `swing_codes.json` | Generated swing-toggle code lookup |
+| `swing_script.yaml` | Generated HA swing-toggle script |
 | `chatgpt_out.txt` | Earlier (incorrect) analysis, kept for reference |
 | `GENERATOR.md` | Notes on the superseded lookup-table generator |
