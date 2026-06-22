@@ -13,6 +13,8 @@ generated from scratch instead of being learned one button at a time.
 reverse-engineered specifically from this unit's remote, though the same
 full-state structure is common across CORONA / OEM-rebranded Japanese AC models.
 
+![TOCHIO CORONA CSH-U2819R](aircon.jpg)
+
 ---
 
 ## TL;DR
