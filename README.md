@@ -40,11 +40,7 @@ is a base64 Broadlink IR packet.
 `decoder.py` reads `capture.json` and writes `capture_hex.json`, converting each
 packet to space-separated hex bytes for inspection.
 
-> **Note:** `chatgpt_out.txt` contains an earlier analysis that concluded the AC
-> was a "Midea-style full-state protocol" and produced a generator operating on
-> the **raw Broadlink timing bytes**. That analysis was wrong — see below.
-
-## 2. The key insight (what the first analysis missed)
+## 2. The key insight
 
 The raw Broadlink bytes (`6f 38 0e 0d ...`) are **pulse-timing durations**, not
 protocol state bytes. This is **pulse-distance-modulated** IR:
@@ -53,9 +49,9 @@ protocol state bytes. This is **pulse-distance-modulated** IR:
 - a short gap (~15 ticks) = bit `0`, a long gap (~44 ticks) = bit `1`,
 - the lead-in is ~3.6 ms mark / ~1.8 ms space (classic AC header).
 
-The "monotonic byte shifts" the earlier analysis saw across temperatures were
-mostly **capture jitter** layered on the real signal. You have to *demodulate*
-the pulses into bits before the protocol appears.
+A naive reading of those raw bytes shows "monotonic byte shifts" across
+temperatures, but those are mostly **capture jitter** layered on the real signal.
+You have to *demodulate* the pulses into bits before the protocol appears.
 
 ## 3. The decoded protocol
 
@@ -276,5 +272,4 @@ generating if yours differ from `climate.kitchen_ac` / `remote.kitchen_blaster`.
 | `swing_export.py` | Generate swing-toggle codes + HA swing script |
 | `swing_codes.json` | Generated swing-toggle code lookup |
 | `swing_script.yaml` | Generated HA swing-toggle script |
-| `chatgpt_out.txt` | Earlier (incorrect) analysis, kept for reference |
 | `GENERATOR.md` | Notes on the superseded lookup-table generator |
